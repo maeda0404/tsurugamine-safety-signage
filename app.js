@@ -1,9 +1,7 @@
 'use strict';
 
 (() => {
-
   const C = window.SIGNAGE_CONFIG;
-
   const $ = (id) => document.getElementById(id);
 
   // 鶴ヶ峰の直近データを端末内に保存
@@ -30,6 +28,10 @@
   const ONE_HOUR_MS = 60 * 60 * 1000;
   const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 
+  // 注意情報を表示する2つ目の枠を、1つ目の何分後にずらすか
+  // 例：00～10分 と 30～40分
+  const SECOND_WINDOW_OFFSET_MINUTES = 30;
+
   const IMAGES = {
     dry: ['./images/dry-warning.png', '乾燥注意報'],
     rainProbability: ['./images/rain-probability.png', '降水確率が高い'],
@@ -50,7 +52,7 @@
   };
 
   // 時刻に関係なく即時・全画面表示する警報級ルール。
-  // strongWind は注意報なので従来どおり毎時00分～10分の表示対象。
+  // strongWind は注意報なので、定時表示（00～10分、30～40分）の対象。
   // thunderForecast は予報ベースの補助表示のため、ここには含めない。
   const IMMEDIATE_RULES = [
     'landslide',
@@ -113,6 +115,30 @@
       99: '激しい雷雨'
     })[code] || '気象情報';
 
+  // =====================================================
+  // 注意情報の定時表示時間か判定
+  //
+  // 設定値の scheduledStartMinute ～ scheduledEndMinute
+  // （例：00～10分）に加えて、
+  // それを30分ずらした枠（例：30～40分）も対象にする
+  // =====================================================
+  function isScheduledNoticeTime(date = new Date()) {
+    const minute = Number(getJapanTimeParts(date).minute);
+
+    const start = C.scheduledStartMinute;
+    const end = C.scheduledEndMinute;
+
+    const inFirstWindow =
+      minute >= start &&
+      minute < end;
+
+    const inSecondWindow =
+      minute >= start + SECOND_WINDOW_OFFSET_MINUTES &&
+      minute < end + SECOND_WINDOW_OFFSET_MINUTES;
+
+    return inFirstWindow || inSecondWindow;
+  }
+
   function resetNetworkStyle() {
     const network = $('network');
 
@@ -148,7 +174,6 @@
     network.style.borderColor = '#d39e00';
 
     stale.hidden = false;
-
     stale.textContent =
       message ||
       'データ更新が遅延しています。取得済みの気象情報を表示しています';
@@ -170,7 +195,6 @@
 
     stale.hidden = false;
     stale.textContent = message;
-
     stale.style.backgroundColor = '';
     stale.style.color = '';
   }
@@ -180,13 +204,11 @@
 
     $('temperature').textContent = '--';
     $('weatherLabel').textContent = '情報取得中';
-
     $('rainProbability').textContent = '--%';
     $('precipitation').textContent = '-- mm/h';
     $('windSpeed').textContent = '-- m/s';
     $('minTemperature').textContent = '--℃';
     $('sunsetTime').textContent = '--:--';
-
     $('generatedAt').textContent = '--';
 
     $('activeAlerts').textContent =
@@ -268,7 +290,6 @@
       showNetworkFailure(
         `通信失敗：${generatedText}時点の情報を表示中`
       );
-
       return;
     }
 
@@ -276,7 +297,6 @@
       showNetworkDelay(
         `更新遅延：${generatedText}時点の情報を表示中`
       );
-
       return;
     }
 
@@ -284,7 +304,6 @@
       showNetworkFailure(
         `最新情報の取得に一時的に失敗しました。${generatedText}時点の情報を表示中`
       );
-
       return;
     }
 
@@ -360,7 +379,7 @@
     // 低温
     if (
       weather.minTemperature <=
-        C.thresholds.lowTemperature
+      C.thresholds.lowTemperature
     ) {
       rules.push('lowTemperature');
     }
@@ -373,7 +392,7 @@
     // 降水確率
     if (
       weather.rainProbability >=
-        C.thresholds.rainProbability
+      C.thresholds.rainProbability
     ) {
       rules.push('rainProbability');
     }
@@ -417,15 +436,9 @@
       return immediateRules;
     }
 
-    // 注意情報は毎時指定時間内のみ全画面表示
-    const minute = Number(
-      getJapanTimeParts(new Date()).minute
-    );
-
-    if (
-      minute >= C.scheduledStartMinute &&
-      minute < C.scheduledEndMinute
-    ) {
+    // 注意情報は定時表示時間内のみ全画面表示
+    // （例：毎時00～10分、30～40分）
+    if (isScheduledNoticeTime()) {
       return currentRules;
     }
 
@@ -438,6 +451,7 @@
     }
 
     const weather = data.weather;
+
     const activeRules =
       getCurrentRules();
 
@@ -596,7 +610,6 @@
           freshness.message
         );
       }
-
     } catch (error) {
       console.error(error);
 
@@ -678,7 +691,6 @@
       );
 
     render();
-
     renderOverlay();
   }
 
@@ -722,5 +734,4 @@
     refreshData,
     C.refreshMs
   );
-
 })();
